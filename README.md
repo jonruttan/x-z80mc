@@ -1,0 +1,61 @@
+# x-z80mc
+
+A [Z80 Membership Card](https://sunrise-ev.com/z80.htm)'s serial console on
+the network, on [x-lang](https://github.com/jonruttan/x-lang): a page that
+shows the card's output to anyone, and one telnet console that can type.
+
+    x -l z80mc -- -D DEVICE [OPTIONS]
+
+One process holds the serial port.
+
+- **Watch**: `http://ADDRESS:8080/` is a page with no input. It opens a
+  WebSocket and shows what the card sends, starting with the output kept for
+  newcomers. Whatever a watcher sends is read and dropped.
+- **Console**: `telnet ADDRESS 2323`, one connection at a time. Keys go to
+  the card a byte a write, a byte's time on the line apart; the card loses a
+  byte that follows another in the same write.
+
+## Options
+
+| Option | | Default |
+| --- | --- | --- |
+| `-D`, `--device PATH` | The serial device the card is on | none: it must be given |
+| `-b`, `--baud RATE` | The card's baud rate | 9600 |
+| `-l`, `--listen ADDRESS` | The address to listen on, a dotted quad | 127.0.0.1 |
+| `-w`, `--web-port PORT` | The watchers' page | 8080 |
+| `-c`, `--console-port PORT` | The telnet console | 2323 |
+| `-k`, `--keep BYTES` | How much output a new watcher is shown | 16384 |
+| `-V`, `--version` | Print the version and exit | |
+| `-h`, `--help` | Print the help and exit | |
+
+The port is opened raw: 8 data bits, no parity, one stop bit, no flow
+control. A device under `/dev/serial/by-id/` keeps its name when it is
+plugged in again.
+
+## Publishing the page
+
+Both ports listen on one address. The console has no password: the address
+is what keeps it private. Listen on an address only the machines that may
+type can reach (a VPN's, say), and let a web server that can reach it too
+proxy the page:
+
+    location / {
+        proxy_pass http://ADDRESS:8080;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_read_timeout 3m;
+    }
+
+The page opens its socket as `wss` when it was served over https. The
+bridge pings each watcher every 30 seconds, so a proxy's idle timeout does
+not close a quiet console. Never proxy the console's port.
+
+## Install and test
+
+    make install     # into <share>/bundles/z80mc, where `x -l` looks
+    make test        # the spec suite; no spec opens a port or a socket
+
+## Licence
+
+MIT No Attribution (MIT-0).

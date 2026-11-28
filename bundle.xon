@@ -1,0 +1,14 @@
+; bundle.xon -- what this bundle is.
+
+(name "z80mc")
+
+; Self-contained: this bundle depends on nothing but the platform.
+;
+; Helium, plus exactly the libraries this bundle imports and nothing
+; ambient: the serial port's settings (Term), sockets, and the WebSocket
+; handshake's answer (Web).
+(dialect he)
+
+(requires-release "v0.64.0")
+
+(entry run)

@@ -11,7 +11,7 @@
 
 ; The emulated card: the Z80 it is built on, and what the panel and the
 ; terminal's text are drawn with: Roboto Mono by gfx's Face, from v0.2.0.
-(requires-bundle "cpu" "v0.1.0" "jonruttan/x-lib-cpu")
+(requires-bundle "cpu" "v0.2.0" "jonruttan/x-lib-cpu")
 (requires-bundle "gfx" "v0.2.0" "jonruttan/x-lib-gfx")
 
 ; The terminal in the window: what the machine sends, read as a VT100 reads it.

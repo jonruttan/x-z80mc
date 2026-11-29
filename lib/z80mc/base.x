@@ -12,5 +12,5 @@
 (import z80mc/ring ring-make ring-count ring-put! ring-kept)
 (import z80mc/page page-text)
 (import z80mc/follow follow-window follow-unmark follow-tally follow-judge follow-next)
-(import z80mc/bridge bridge-run bridge-frame-head)
+(import z80mc/bridge bridge-run bridge-frame-head bridge-status)
 (import z80mc/cli z80mc-main z80mc-options z80mc-settings z80mc-version)

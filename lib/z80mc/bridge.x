@@ -14,6 +14,10 @@
 ;   watch    http://HOST:WEB-PORT/   the page, its socket at /socket
 ;   console  telnet HOST CON-PORT    one connection at a time, both ways
 ;
+; A watcher's socket carries two kinds of message: binary, the card's bytes,
+; and text, the bridge's state as JSON (bridge-status).  The state goes out
+; when it changes and with each ping.
+;
 ; Bytes for the card wait in a queue and go one a write, a byte's time on
 ; the line apart (ten bits at the baud rate): the card loses a byte that
 ; follows another in the same write.  A watcher whose socket cannot take a
@@ -55,6 +59,10 @@
 (def %sent (pair (pair 0 0) ()))
 (def %gap (pair 0 ()))
 (def %pinged (pair 0 ()))
+; When the card last sent anything, in seconds, 0 for never; and the state
+; the watchers were last told, (WATCHERS CONSOLE? BAUD).
+(def %heard (pair 0 ()))
+(def %told (pair () ()))
 (def %in (str-make 256))
 (def %one (str-make 1))
 
@@ -110,6 +118,32 @@
                   (if (and (%writable? fd) (%frame! fd op buf n)) #t
                     (do (Socket close fd) (%log "a watcher fell behind or left") #f)))
                 (first %watchers)))))
+
+; The bridge's state for a watcher's page: the rate the port is at, how many
+; are watching, whether the console is held, and the seconds since the card
+; last sent anything, -1 when it has not.
+(def bridge-status
+  (fn (_ baud watchers console? quiet)
+    (Str8 append "{\"baud\":" (Str8 str baud) ",\"watchers\":" (Str8 str watchers)
+                 ",\"console\":" (if console? "true" "false") ",\"quiet\":" (Str8 str quiet) "}")))
+
+(def %state
+  (fn (_) (list (%length (first %watchers)) (if (null? (first %console)) 0 1) (first (first %rates)))))
+
+(def %status!
+  (fn (_)
+    (def text (bridge-status (first (first %rates)) (%length (first %watchers)) (not (null? (first %console)))
+                             (if (= (first %heard) 0) -1 (- (Sys now) (first %heard)))))
+    (%to-watchers! 1 text (Str8 length text))
+    (%set-first! %told (%state))))
+
+(def %same?
+  (fn (_ a b)
+    (let go ((a a) (b b))
+      (match ((null? a) (null? b)) ((null? b) #f) ((= (first a) (first b)) (go (rest a) (rest b))) (#t #f)))))
+
+; Tells the watchers when the state is not what they were last told.
+(def %status-turn! (fn (_) (unless (%same? (first %told) (%state)) (%status!))))
 
 ; --- The console.
 (def %console-drop!
@@ -263,6 +297,7 @@
             (unless (null? data)
               (let ((len (%length data)))
                 (def buf (%str-of data len))
+                (%set-first! %heard (Sys now))
                 (ring-put! (first %ring) buf len)
                 (%to-watchers! 2 buf len)
                 (%console-out! buf len)))))))))
@@ -330,7 +365,9 @@
                 (each (rest ready)))))
           (when (>= (- (Sys now) (first %pinged)) %ping)
             (do (%set-first! %pinged (Sys now))
-                (%to-watchers! 9 %in 0)))
+                (%to-watchers! 9 %in 0)
+                (%status!)))
+          (%status-turn!)
           (turn (+ count 1)))))))
 
-(provide z80mc/bridge bridge-run bridge-frame-head)
+(provide z80mc/bridge bridge-run bridge-frame-head bridge-status)

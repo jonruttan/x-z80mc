@@ -16,7 +16,7 @@
 (import x/sys/posix)
 (import z80mc/bridge bridge-run)
 
-(def z80mc-version "0.2.0")
+(def z80mc-version "0.3.0")
 
 (def z80mc-options
   (Opts declare "x -l z80mc --" "-D DEVICE [OPTIONS]"

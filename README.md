@@ -9,11 +9,27 @@ shows the card's output to anyone, and one telnet console that can type.
 One process holds the serial port.
 
 - **Watch**: `http://ADDRESS:8080/` is a page with no input. It opens a
-  WebSocket and shows what the card sends, starting with the output kept for
-  newcomers. Whatever a watcher sends is read and dropped.
+  WebSocket and draws what the card sends on a terminal of 80 columns and 24
+  rows, starting with the output kept for newcomers. Whatever a watcher
+  sends is read and dropped.
 - **Console**: `telnet ADDRESS 2323`, one connection at a time. Keys go to
   the card a byte a write, a byte's time on the line apart; the card loses a
   byte that follows another in the same write.
+
+## The page
+
+The page is a terminal, and the reader picks which: VT100 and ANSI, VT52
+with the Heath H19's additions, or ADM-3A with TeleVideo's. Nothing in the
+card's bytes says which its software was set up for, so the page keeps what
+it was sent and draws it again when the choice changes. Lines that leave the
+top of the screen are kept above it.
+
+Beside the card's bytes the bridge sends its own state, which the page
+shows: the rate the port is at, how many are watching, whether the console
+is held, and how long the card has been quiet.
+
+The reader can set the text's size (it fits the window unless told
+otherwise) and colour, copy the screen, and download the session as text.
 
 ## Options
 

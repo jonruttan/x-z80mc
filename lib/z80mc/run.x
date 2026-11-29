@@ -1,4 +1,4 @@
-; # x-top -- the Z80 Membership Card on the network, on x-lang
+; # x-z80mc -- the Z80 Membership Card on x-lang
 ;
 ; ## lib/z80mc/run.x -- the entry
 ;
@@ -9,7 +9,7 @@
 ;
 ; The module z80mc/run.  x.sh boots the dialect bundle.xon declares, arms the
 ; bundle's lib/ with import-path!, imports this module and then calls its
-; main, which reads the options and starts the bridge.
+; main, which reads the options and runs the card, real or emulated.
 (module z80mc/run)
 (import z80mc/base)
 

@@ -1,10 +1,21 @@
 # x-z80mc
 
-A [Z80 Membership Card](https://sunrise-ev.com/z80.htm)'s serial console on
-the network, on [x-lang](https://github.com/jonruttan/x-lang): a page that
-shows the card's output to anyone, and one telnet console that can type.
+A [Z80 Membership Card](https://sunrise-ev.com/z80.htm) on
+[x-lang](https://github.com/jonruttan/x-lang): Lee Hart's Z80 computer in
+an Altoids tin, with Josh Bensadon's firmware and a front panel after the
+Heathkit H8's. The card is real or emulated:
 
-    x -l z80mc -- -D DEVICE [OPTIONS]
+    x -l z80mc -- -D DEVICE [OPTIONS]      # a real card's console on the network
+    x -l z80mc -- [OPTIONS] FIRMWARE       # an emulated card, in this process
+    x -l z80mc -- -m IMAGE FILE...         # an SD card's image, for either
+
+`-b` and `-l` mean the same in both: the card's baud rate, and the
+address anything listening listens on.
+
+## A real card
+
+With `-D`, the card's serial console goes on the network: a page that
+shows the card's output to anyone, and one telnet console that can type.
 
 One process holds the serial port.
 
@@ -16,7 +27,11 @@ One process holds the serial port.
   the card a byte a write, a byte's time on the line apart; the card loses a
   byte that follows another in the same write.
 
-## The page
+The port is opened raw: 8 data bits, no parity, one stop bit, no flow
+control. A device under `/dev/serial/by-id/` keeps its name when it is
+plugged in again.
+
+### The page
 
 The page is a terminal, and the reader picks which: VT100 and ANSI, VT52
 with the Heath H19's additions, or ADM-3A with TeleVideo's. Nothing in the
@@ -31,24 +46,7 @@ is held, and how long the card has been quiet.
 The reader can set the text's size (it fits the window unless told
 otherwise) and colour, copy the screen, and download the session as text.
 
-## Options
-
-| Option | | Default |
-| --- | --- | --- |
-| `-D`, `--device PATH` | The serial device the card is on | none: it must be given |
-| `-b`, `--baud RATE[,RATE...]` | The card's baud rates: the one to start at, then any others it uses | 9600 |
-| `-l`, `--listen ADDRESS` | The address to listen on, a dotted quad | 127.0.0.1 |
-| `-w`, `--web-port PORT` | The watchers' page | 8080 |
-| `-c`, `--console-port PORT` | The telnet console | 2323 |
-| `-k`, `--keep BYTES` | How much output a new watcher is shown | 16384 |
-| `-V`, `--version` | Print the version and exit | |
-| `-h`, `--help` | Print the help and exit | |
-
-The port is opened raw: 8 data bits, no parity, one stop bit, no flow
-control. A device under `/dev/serial/by-id/` keeps its name when it is
-plugged in again.
-
-## Following the card's speed
+### Following the card's speed
 
 The card changes its own speed: a reset puts it back at its power-up rate,
 and its monitor can set another. Give `-b` every rate the card uses, as
@@ -61,7 +59,7 @@ rate to `-b` for the length of such a transfer.
 
 The console is told, and whatever was typed but not yet sent is dropped.
 
-## Publishing the page
+### Publishing the page
 
 Both ports listen on one address. The console has no password: the address
 is what keeps it private. Listen on an address only the machines that may
@@ -79,6 +77,140 @@ proxy the page:
 The page opens its socket as `wss` when it was served over https. The
 bridge pings each watcher every 30 seconds, so a proxy's idle timeout does
 not close a quiet console. Never proxy the console's port.
+
+## An emulated card
+
+With a firmware file and no `-D`, the card runs in this process.
+
+The firmware is an Intel HEX file, as `ZMCV15.HEX` is published, or 32K of
+bytes. None is kept here: the machine does nothing without it.
+
+- **The console** is the terminal it is started from, or standard input
+  and output when they are a pipe or a file.
+- **The SIO board** is fitted with `-s IMAGE`, the image of a FAT16 card
+  in its slot: the firmware then finds `Z80MC_GO.HEX` on the card and
+  boots CP/M from the disk images beside it. `-S` fits the board with the
+  slot empty.
+- **The front panel** is a window with `-P`: SDL's, or a browser tab's
+  where there is no SDL3 or with `-B`, whose address is printed. It shows
+  the seven digits, the seven lamps under them and the keypad as the card
+  lays it out (7 8 9 A, 4 5 6 B, 1 2 3 C, 0 F E D); a key is pressed by
+  clicking its cap.
+- **A terminal** on the serial line is under the panel in the window: 24
+  rows of 80 columns, read as a VT100 reads them. Typing in the window
+  goes to the machine, as at the terminal it was started from, which still
+  works and shows the same text.
+
+Without the SIO board the firmware reports `Hardware: 01 FP` and its
+console is the bit-banged serial line; with it, `Hardware: 03 FP, SIO`,
+and its console is the board's UART.
+
+### CP/M
+
+    x -l z80mc -- -m card.img CPMDISKS.TXT DISK-?.BIN Z80MC_GO.HEX
+    x -l z80mc -- -s card.img ZMCV15.HEX
+
+`-m` makes a card instead of running one: a 32 MB image, a master boot
+record and one FAT16 partition, with the files named in its root
+directory, which is the card the firmware's loader wants (`z80mc/card`). After `Press M for Monitor` and its dots the
+loader lists the disks and boots to `a>`.
+
+What CP/M writes goes to the image in memory, and back to the file when
+the run ends; `-r` leaves the file alone.
+
+From a pipe, `-a 'a>'` holds the input until the machine has printed
+that, since the firmware takes a key typed during its own prompts as an
+answer to them:
+
+    printf 'dir b:\r' | x -l z80mc -- -z -a 'a>' -s card.img ZMCV15.HEX
+
+Input is fed as a patient typist would type it, because CP/M keeps one
+character typed while it is busy and drops the rest, and drops that one
+at a warm boot: so the line after a command that ends in a warm boot,
+as PIP does, can lose its first character. A test that must not waits
+for each prompt itself, through `z80mc/machine`.
+
+### The console
+
+A terminal is put in raw mode, so every key goes to the machine as typed.
+Ctrl-P takes the next key as a command, from a terminal, in piped input or in
+the window:
+
+| | |
+| --- | --- |
+| `0` to `9`, `a` to `f` | press that key of the panel |
+| Ctrl-R | reset the machine; RAM keeps what it holds |
+| Ctrl-P | send a Ctrl-P |
+| `q` | quit |
+
+Presses read together are down together: Ctrl-P f Ctrl-P 0 is the card's
+own reset. With no terminal, no window and no `-T`, the run ends once its
+input has, when the machine has been quiet for a second.
+
+The firmware waits two seconds after a cold start before it listens:
+what is typed sooner is lost, as it is on the card.
+
+### What is modelled
+
+The Z80 is [x-lib-cpu](https://github.com/jonruttan/x-lib-cpu)'s, with the
+card's one port compiled into it. Everything is timed in processor states:
+
+- 32K of ROM and 32K of RAM; with the SIO board, 512K more in sixteen
+  banks under the ROM, which a write there always reaches.
+- The SIO board's latch at C0 to C7, its 8250 at C8 to CF, whose modem
+  control register selects the bank, and an SDHC card in SPI mode clocked
+  a bit at a time through the latch: CMD0, 8, 55, ACMD41, 58, 17, 24, 13.
+  The UART has no clock: a byte is out at once.
+- The port at 40: a write shows its segments in the next of eight columns
+  and clears the timer's interrupt; a read answers the column, that
+  column's keys, the timer's interrupt and serial in.
+- The timer, which interrupts every 4096 states, 1.024 ms.
+- Serial out sampled a bit and a half after its start bit and every bit
+  after, 416 2/3 states apart, and serial in sent when the firmware has
+  interrupts enabled, a frame's gap after the last byte, its start bit
+  holding the interrupt line.
+- Keys F and 0 together resetting the machine.
+
+### How it is checked
+
+Firmware v1.5 boots to its monitor: `Cold Start`, the version, `Hardware:
+01 FP` and `Main Menu >` on the serial line, `COLD 00` on the display.
+The monitor's commands answer over serial (`V`, `D 0000 001F`), and the
+panel's keys answer on the display (`0` shows a register).
+
+With the SIO board and a card made from the published SD files, the
+firmware initialises the card, loads `Z80MC_GO.HEX`, and `Z80MC 61K CP/M
+2.2` comes up at `a>`; `dir` lists both drives, and `pip b:t.txt=a:wm.hlp`
+writes a file that is on the card's image afterwards.
+
+    make check
+
+runs the specs, which need no firmware and open no port or socket: each
+emulated card's ROM is a program a few bytes long.
+
+## Options
+
+| Option | | Default |
+| --- | --- | --- |
+| `-D`, `--device PATH` | A real card: the serial device it is on | |
+| `-b`, `--baud RATE[,RATE...]` | The card's baud rates: the one to start at, then any others a real card uses | 9600 |
+| `-l`, `--listen ADDRESS` | The address to listen on, a dotted quad | 127.0.0.1 |
+| `-w`, `--web-port PORT` | A real card: the watchers' page | 8080 |
+| `-c`, `--console-port PORT` | A real card: the telnet console | 2323 |
+| `-k`, `--keep BYTES` | A real card: how much output a new watcher is shown | 16384 |
+| `-C`, `--hz HZ` | Emulated: the processor's clock, in states a second | 4000000 |
+| `-s`, `--sd IMAGE` | Emulated: fit the SIO board, this card in its slot | no SIO board |
+| `-S`, `--sio` | Emulated: fit the SIO board, its slot empty | |
+| `-r`, `--read-only` | Emulated: leave the card's image file as it is | written back if changed |
+| `-a`, `--after TEXT` | Emulated: read no input until the machine has sent TEXT | read at once |
+| `-T`, `--run-ms MS` | Emulated: stop after this much of the machine's time | none |
+| `-z`, `--turbo` | Emulated: run as fast as the host does | the machine's own speed |
+| `-P`, `--panel` | Emulated: the front panel and a terminal in a window | no window |
+| `-B`, `--browser` | Emulated: the front panel and a terminal in a browser tab | |
+| `-H`, `--hold MS` | Emulated: how long a pressed key is held | 300 |
+| `-m`, `--make-card IMAGE` | Make a card's image from the files named, and exit | |
+| `-V`, `--version` | Print the version and exit | |
+| `-h`, `--help` | Print the help and exit | |
 
 ## Programs for the card's CP/M
 
@@ -133,7 +265,10 @@ The driver's code is in `panel.inc`, which both include.
 ## Install and test
 
     make install     # into <share>/bundles/z80mc, where `x -l` looks
-    make test        # the spec suite; no spec opens a port or a socket
+    make check       # the spec suite; no spec opens a port or a socket
+
+It needs the bundles `cpu` ([x-lib-cpu](https://github.com/jonruttan/x-lib-cpu)),
+`gfx` and `vt` (x-lib-vt) installed beside it.
 
 ## Licence
 

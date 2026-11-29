@@ -1,4 +1,4 @@
-; # x-z80mc -- the Z80 Membership Card on the network, on x-lang
+; # x-z80mc -- the Z80 Membership Card on x-lang
 ;
 ; ## z80mc/bridge.x -- the bridge
 ;

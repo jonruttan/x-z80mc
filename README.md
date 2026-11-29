@@ -64,6 +64,19 @@ The page opens its socket as `wss` when it was served over https. The
 bridge pings each watcher every 30 seconds, so a proxy's idle timeout does
 not close a quiet console. Never proxy the console's port.
 
+## Programs for the card's CP/M
+
+`cpm/` holds Z80 assembly for the card itself, for CP/M 2.2 on the ZMC
+v1.5 ROM with the SD card loader `Z80MC_GO`. The sources are in the
+dialect of the ASMX assembler, which the card's firmware is written in.
+
+- `cd.asm`: show or change the SD card image a drive holds. `cd` lists
+  the images on A: to D:; `cd b:disk-c` puts `DISK-C.BIN` on B:. The
+  image's size picks its disk format from `CPMDISKS.TXT`, as the loader
+  does at boot. It refuses a disk whose tables the BIOS has no room for,
+  an image another drive holds, and A: without `/f` (a warm boot reads
+  the system from A:).
+
 ## Install and test
 
     make install     # into <share>/bundles/z80mc, where `x -l` looks

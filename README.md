@@ -84,6 +84,14 @@ dialect of the ASMX assembler, which the card's firmware is written in.
   itself, the entry last. It writes nothing unless its reckoning of the
   card finds the default drive's image where the ROM finds it.
 
+- `ramdisk.asm`: drive E:, a disk in the SIO board's RAM banks: every
+  bank that answers but CP/M's, 478K when all sixteen are fitted.
+  `ramdisk` puts E: in; run again after a reset, it finds the disk where
+  it was (the banks keep their contents until power off). `ramdisk
+  format` empties it. Its driver sits in the memory the 10 Dec 2018
+  loader leaves free between the BIOS and the loader, so it refuses any
+  other loader.
+
 `zmc.inc` holds the ROM's addresses and the programs' work area, and
 `zmclib.inc` the routines they share; both are included.
 

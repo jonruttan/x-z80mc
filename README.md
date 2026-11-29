@@ -91,6 +91,16 @@ dialect of the ASMX assembler, which the card's firmware is written in.
   format` empties it. Its driver sits in the memory the 10 Dec 2018
   loader leaves free between the BIOS and the loader, so it refuses any
   other loader.
+- `panel.asm`: the front panel's display follows CP/M's disks while it
+  runs. `panel` puts a small driver in; then key 1 shows the drive,
+  track and sector of the last disk call, key 2 the sectors read, key 3
+  the sectors written, key 8 the time since `panel` was run, key C the
+  SD card sector in the ROM's buffer. Lamp x2 lights on a read, x3 on a
+  write, x4 while a changed sector waits to be written to the card. The
+  ROM's own keys work as before. The driver sits in the 10 Dec 2018
+  loader's boot menu, after its banner, so `panel` and `ramdisk` go in
+  in either order; a reset takes it out. The ROM routines it goes on to
+  are read from the card's ROM, since builds of v1.5 differ.
 
 `zmc.inc` holds the ROM's addresses and the programs' work area, and
 `zmclib.inc` the routines they share; both are included.

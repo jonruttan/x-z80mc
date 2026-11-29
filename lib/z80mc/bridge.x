@@ -217,6 +217,13 @@
           (%log "a watcher left")))))
 
 ; --- The card.
+; When the port last moved to another rate, and how long after it what is
+; read is still from before, in microseconds.  An FT232R hands over what it
+; holds when its latency timer runs out, 16 ms unless changed (the Linux
+; driver's latency_timer); this is several of those.
+(def %moved (pair (pair 0 0) ()))
+(def %settle 100000)
+
 (def %speed!
   (fn (_ fd baud)
     (Term modes! fd (list (pair (lit ispeed) baud) (pair (lit ospeed) baud)))))
@@ -230,6 +237,8 @@
       (%speed! (first %fd) baud)
       (%set-first! %gap (int/ 10000000 baud))
       (%set-first! %queue ())
+      (%set-first! %moved (Sys time-of-day))
+      (%set-first! %mark 0)
       (%log said)
       (unless (null? (first %console))
         (let ((line (Str8 append "\r\nx-z80mc: " said "\r\n")))
@@ -240,7 +249,9 @@
     (def n (File read (first %fd) %in 256))
     (if (= n 0)
       (do (%log "the serial port closed") (Sys exit 1))
-      (when (> n 0)
+      ; Just after a move the adapter is still handing over bytes it took in
+      ; at the old rate: they are neither shown nor judged.
+      (when (and (> n 0) (>= (%since (Sys time-of-day) (first %moved)) %settle))
         (let ((read (follow-unmark (first %mark) (%bytes-of %in n))))
           (def data (first (rest read)))
           (def judged (follow-judge (first %tally) data (first (rest (rest read)))))

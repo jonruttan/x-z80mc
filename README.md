@@ -20,7 +20,7 @@ One process holds the serial port.
 | Option | | Default |
 | --- | --- | --- |
 | `-D`, `--device PATH` | The serial device the card is on | none: it must be given |
-| `-b`, `--baud RATE` | The card's baud rate | 9600 |
+| `-b`, `--baud RATE[,RATE...]` | The card's baud rates: the one to start at, then any others it uses | 9600 |
 | `-l`, `--listen ADDRESS` | The address to listen on, a dotted quad | 127.0.0.1 |
 | `-w`, `--web-port PORT` | The watchers' page | 8080 |
 | `-c`, `--console-port PORT` | The telnet console | 2323 |
@@ -31,6 +31,19 @@ One process holds the serial port.
 The port is opened raw: 8 data bits, no parity, one stop bit, no flow
 control. A device under `/dev/serial/by-id/` keeps its name when it is
 plugged in again.
+
+## Following the card's speed
+
+The card changes its own speed: a reset puts it back at its power-up rate,
+and its monitor can set another. Give `-b` every rate the card uses, as
+`-b 9600,57600`, and the bridge moves to the next when what it hears says it
+is at the wrong one: a break on the line (the card is slower), or a run of
+bytes most of which have the high bit set (the card is faster). What the
+card prints is 7-bit text, so neither comes from a card at the port's own
+rate. A binary file sent from the card can look like the second; give one
+rate to `-b` for the length of such a transfer.
+
+The console is told, and whatever was typed but not yet sent is dropped.
 
 ## Publishing the page
 

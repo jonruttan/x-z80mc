@@ -35,9 +35,16 @@
 (import z80mc/telnet telnet-hello telnet-read telnet-escape)
 (import z80mc/ring ring-make ring-put! ring-kept)
 (import z80mc/page page-text)
+(import z80mc/follow follow-unmark follow-tally follow-judge follow-next)
 
 ; Seconds between pings to the watchers.
 (def %ping 30)
+
+; The card's rates, the one the port is at first; where the last read ended
+; in a mark; and the tally the next move is judged from (z80mc/follow).
+(def %rates (pair () ()))
+(def %mark (pair 0 ()))
+(def %tally (pair follow-tally ()))
 
 (def %fd (pair -1 ()))
 (def %watchers (pair () ()))
@@ -210,15 +217,44 @@
           (%log "a watcher left")))))
 
 ; --- The card.
+(def %speed!
+  (fn (_ fd baud)
+    (Term modes! fd (list (pair (lit ispeed) baud) (pair (lit ospeed) baud)))))
+
+; The port to the card's next rate, and the gap between bytes with it.
+(def %speed-next!
+  (fn (_)
+    (%set-first! %rates (follow-next (first %rates)))
+    (let ((baud (first (first %rates))))
+      (def said (Str8 append "the card is at " (Str8 str baud) " baud"))
+      (%speed! (first %fd) baud)
+      (%set-first! %gap (int/ 10000000 baud))
+      (%set-first! %queue ())
+      (%log said)
+      (unless (null? (first %console))
+        (let ((line (Str8 append "\r\nx-z80mc: " said "\r\n")))
+          (%console-send! line (Str8 length line)))))))
+
 (def %serial-in!
   (fn (_)
     (def n (File read (first %fd) %in 256))
     (if (= n 0)
       (do (%log "the serial port closed") (Sys exit 1))
       (when (> n 0)
-        (do (ring-put! (first %ring) %in n)
-            (%to-watchers! 2 %in n)
-            (%console-out! %in n))))))
+        (let ((read (follow-unmark (first %mark) (%bytes-of %in n))))
+          (def data (first (rest read)))
+          (def judged (follow-judge (first %tally) data (first (rest (rest read)))))
+          (%set-first! %mark (first read))
+          (%set-first! %tally (first judged))
+          (if (and (rest judged) (not (null? (rest (first %rates)))))
+            ; What was just read came at the wrong rate: it is not shown.
+            (%speed-next!)
+            (unless (null? data)
+              (let ((len (%length data)))
+                (def buf (%str-of data len))
+                (ring-put! (first %ring) buf len)
+                (%to-watchers! 2 buf len)
+                (%console-out! buf len)))))))))
 
 ; The port raw, 8 data bits, no parity, one stop bit, no flow control, at
 ; the baud asked.  Answers the descriptor, or text saying what went wrong.
@@ -231,7 +267,10 @@
       ((not (Term modes! fd (list (pair (lit ispeed) baud) (pair (lit ospeed) baud)
                                   (pair (lit cs8) #t) (pair (lit parenb) #f) (pair (lit cstopb) #f)
                                   (pair (lit crtscts) #f) (pair (lit clocal) #t) (pair (lit cread) #t)
-                                  (pair (lit vmin) 1) (pair (lit vtime) 0))))
+                                  (pair (lit vmin) 1) (pair (lit vtime) 0)
+                                  ; What the port cannot read is marked, not dropped: z80mc/follow.
+                                  (pair (lit parmrk) #t) (pair (lit inpck) #f) (pair (lit ignpar) #f)
+                                  (pair (lit ignbrk) #f) (pair (lit brkint) #f) (pair (lit istrip) #f))))
         (Str8 append device " refused its settings"))
       (#t fd))))
 
@@ -250,16 +289,18 @@
 (def bridge-run
   (fn (_ settings)
     (def get (fn (_ name) (Assoc get name settings)))
-    (def fd (%open-serial (get (lit device)) (get (lit baud))))
+    (def bauds (get (lit bauds)))
+    (def fd (%open-serial (get (lit device)) (first bauds)))
     (if (not (number? fd))
       (do (%log fd) 1)
       (let ((web-l (Socket tcp-listen-on (get (lit host)) (get (lit web-port))))
             (con-l (Socket tcp-listen-on (get (lit host)) (get (lit console-port)))))
         (%set-first! %fd fd)
         (%set-first! %ring (ring-make (get (lit keep))))
-        (%set-first! %gap (int/ 10000000 (get (lit baud))))
+        (%set-first! %rates bauds)
+        (%set-first! %gap (int/ 10000000 (first bauds)))
         (%set-first! %pinged (Sys now))
-        (%log (Str8 append "card on " (get (lit device)) " at " (Str8 str (get (lit baud)))
+        (%log (Str8 append "card on " (get (lit device)) " at " (Str8 str (first bauds))
                            "; watch http://" (get (lit host)) ":" (Str8 str (Socket local-port web-l))
                            "/ ; console telnet " (get (lit host)) " " (Str8 str (Socket local-port con-l))))
         (let turn ((count 0))

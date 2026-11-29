@@ -206,6 +206,26 @@ LINE4:		PUSH	BC
 		INC	DE
 		DJNZ	LINE4
 
+; The BIOS keeps an allocation vector and a directory check vector for
+; each drive; the new disk's must fit the room it gave them.
+		CALL	TABLES
+		LD	HL,(HDPB+5)	;blocks - 1; a bit a block
+		SRL	H
+		RR	L
+		SRL	H
+		RR	L
+		SRL	H
+		RR	L
+		INC	HL
+		EX	DE,HL
+		LD	C,2
+		CALL	FITS
+		JP	C,TOOBIG
+		LD	DE,(HDPB+11)	;directory check bytes
+		LD	C,0
+		CALL	FITS
+		JP	C,TOOBIG
+
 		LD	HL,HDPB
 		LD	DE,(DPB)
 		LD	BC,15
@@ -319,6 +339,77 @@ PUTS:		LD	C,9
 
 ; ---------------------------------------------------------------------
 
+; TABS = each header's check vector and allocation vector addresses.
+TABLES:		LD	HL,(DPH0)
+		LD	DE,12
+		ADD	HL,DE
+		LD	DE,TABS
+		LD	B,NDRIVES
+TABLES1:	PUSH	BC
+		LD	BC,4
+		LDIR
+		LD	BC,12
+		ADD	HL,BC
+		POP	BC
+		DJNZ	TABLES1
+		RET
+
+; CY when DE bytes do not fit the drive's table C (0 check, 2 allocation).
+; A table's room runs to the next table above it; the topmost has none
+; above, and goes by the same table of another drive.
+FITS:		PUSH	DE
+		LD	A,(DRIVE)
+		CALL	ROOM
+		JR	NZ,FITS2
+		LD	A,(DRIVE)
+		OR	A
+		LD	A,0
+		JR	NZ,FITS1
+		INC	A
+FITS1:		CALL	ROOM
+FITS2:		POP	DE
+		OR	A
+		SBC	HL,DE
+		RET
+
+; HL = the room of drive A's table C.  Z when no table lies above it.
+ROOM:		ADD	A,A
+		ADD	A,A
+		ADD	A,C
+		LD	E,A
+		LD	D,0
+		LD	HL,TABS
+		ADD	HL,DE
+		LD	E,(HL)
+		INC	HL
+		LD	D,(HL)
+		LD	(BASE),DE
+		LD	HL,0FFFFH
+		LD	(BEST),HL
+		LD	IX,TABS
+		LD	B,NDRIVES*2
+ROOM1:		LD	L,(IX+0)
+		LD	H,(IX+1)
+		LD	DE,(BASE)
+		OR	A
+		SBC	HL,DE
+		JR	C,ROOM2		;below it
+		JR	Z,ROOM2		;itself
+		EX	DE,HL
+		LD	HL,(BEST)
+		OR	A
+		SBC	HL,DE
+		JR	C,ROOM2		;farther than the best
+		LD	(BEST),DE
+ROOM2:		INC	IX
+		INC	IX
+		DJNZ	ROOM1
+		LD	HL,(BEST)
+		LD	A,H
+		AND	L
+		INC	A
+		RET
+
 ; HL = drive A's file block.
 BLOCK:		RRCA			;* 32
 		RRCA
@@ -367,6 +458,8 @@ NOCFG:		LD	DE,MNOCFG
 		JR	UNDO
 NOSIZE:		LD	DE,MNOSIZE
 		JR	UNDO
+TOOBIG:		LD	DE,MTOOBIG
+		JR	UNDO
 BADCFG:		LD	DE,MBADCFG
 UNDO:		PUSH	DE
 		LD	HL,SAVE
@@ -394,6 +487,7 @@ MNOFILE:	DB	"cd: no such image on the SD card",13,10,"$"
 MNOCFG:		DB	"cd: no CPMDISKS.TXT on the SD card",13,10,"$"
 MNOSIZE:	DB	"cd: CPMDISKS.TXT lists no disk of that size",13,10,"$"
 MBADCFG:	DB	"cd: bad parameters in CPMDISKS.TXT",13,10,"$"
+MTOOBIG:	DB	"cd: this BIOS has no room for a disk that size on that drive",13,10,"$"
 MNOSYS:		DB	"cd: drive A: is not an SD card image",13,10,"$"
 MBADDRV:	DB	"cd: drives are A: to D:",13,10,"$"
 MNEEDF:		DB	"cd: a warm boot reads the system from A:; add /F to change it",13,10,"$"
@@ -411,5 +505,8 @@ SDB0:		DS	2		;A:'s file block
 SDB:		DS	2		;the drive's file block
 DPB:		DS	2		;the drive's parameter block
 SAVE:		DS	SB_LEN
+TABS:		DS	NDRIVES*4
+BASE:		DS	2
+BEST:		DS	2
 
 		END	START

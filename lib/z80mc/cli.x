@@ -22,7 +22,7 @@
 (import z80mc/emulate emulate-run)
 (import z80mc/card card-write)
 
-(def z80mc-version "0.4.0")
+(def z80mc-version "0.4.1")
 
 (def z80mc-options
   (Opts declare "x -l z80mc --" "-D DEVICE [OPTIONS] | [OPTIONS] FIRMWARE | -m IMAGE FILE..."

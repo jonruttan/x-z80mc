@@ -300,16 +300,28 @@ count goes before `x dd yy j k p P`. There is no undo. A file whose lines
 end CR LF is written back so. A failure while writing, a full card say,
 leaves the text in the editor.
 
-To start it, save `sdtools.hex` on the card as `SDTOOLS.HEX` and load it
-from the monitor's SD menu: `S`, `L`, then the name. Or send it with the
-monitor's `H` and start it with `G 8000`. It sets the card up itself,
-as `S` does. It finds the ROM's card setup by its first bytes, since
-builds of v1.5 differ and that routine is not in the ROM's entry table.
+There are two builds of the one source:
+
+- `sdtools.asm` is a program loaded into RAM at 8000, with its RAM after
+  it. Save `sdtools.hex` on the card as `SDTOOLS.HEX` and load it from
+  the monitor's SD menu: `S`, `L`, then the name. Or send it with the
+  monitor's `H` and start it with `G8000`.
+- `sdrom.asm` is the firmware's part: its code is in the ROM from 3700,
+  past v1.5's own, which ends at 364D, and its RAM is at 8000. Its 7.4K
+  leaves about 11K of the 32K ROM free. Its records go into the
+  firmware's HEX file beside v1.5's, before the end record, and
+  `G3700` from the monitor starts it.
+
+Either build sets the card up itself, as `S` does. It finds the ROM's
+card setup and sector write by their first bytes, since builds of v1.5
+differ and neither routine is in the ROM's entry table.
 
     cd rom && asmx -e -w -C Z80 -o sdtools.hex sdtools.asm
+    cd rom && asmx -e -w -C Z80 -o sdrom.hex sdrom.asm
 
-`rom.inc` holds the ROM's entry table and variables, `fat.inc` the card's
-FAT, `con.inc` the console, `xmodem.inc` and `vi.inc` those commands.
+`sdtools.inc` is the program, which both builds include; `rom.inc` holds
+the ROM's entry table and variables, `fat.inc` the card's FAT, `con.inc`
+the console, and `xmodem.inc` and `vi.inc` those commands.
 
 ## Install and test
 

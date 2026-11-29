@@ -43,3 +43,7 @@ SB_SIZE		EQU	28
 ; The monitor's RAM: from here to the ROM's own at FA00.
 RAM_FREE	EQU	8000H
 RAM_TOP		EQU	0FA00H
+
+; The ROM is 0000 to 7FFF.  The published v1.5's bytes end at 364D, the
+; card's build 2 bytes later; the next page is free from here to 7FFF.
+ROM_FREE	EQU	3700H

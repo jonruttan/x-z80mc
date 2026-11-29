@@ -41,7 +41,7 @@ z80mc/cli: the options, declared once to Opts.
              (z80mc-settings (Opts parse z80mc-options (list "-D" "d" "-b" "9600,")))))
 ```
 ---
-    ((9600 57600) ((~rror . "-b takes baud rates, as 9600 or 9600,57600")) ((~rror . "-b takes baud rates, as 9600 or 9600,57600")))
+    ((9600 57600) (('error . "-b takes baud rates, as 9600 or 9600,57600")) (('error . "-b takes baud rates, as 9600 or 9600,57600")))
 
 ## what the main answers
 

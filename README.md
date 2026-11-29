@@ -262,6 +262,55 @@ The driver's code is in `panel.inc`, which both include.
 `zmc.inc` holds the ROM's addresses and the programs' work area, and
 `zmclib.inc` the routines they share; both are included.
 
+## Tools for the card's monitor
+
+`rom/` holds `sdtools`, the SD card's files from the ROM's monitor, with
+no CP/M: the start of what is to go into the firmware. The ROM reads the
+card's files and writes none; `sdtools` writes the FAT and the root
+directory itself.
+
+    sd> ls                    the files and their sizes
+    sd> hd FILE               the file in hex and as text
+    sd> cp FILE NEW           a copy
+    sd> mv FILE NEW           the file named again
+    sd> rm FILE               the file gone
+    sd> mk FILE SIZE|FILE     an empty CP/M disk, of SIZE bytes (8k is 8192)
+                              or the size of the file named
+    sd> rx FILE               the file received by XMODEM
+    sd> sx FILE               the file sent by XMODEM
+    sd> vi FILE               the file edited on the screen
+    sd> q                     back to the monitor
+
+A file written goes on to the card whole or not at all: its directory
+entry is written last, and a file it replaces keeps its clusters until
+then. Writing a file that is there already replaces it, but `mk` and
+`mv` refuse to.
+
+`rx` takes blocks of 128 or 1024 bytes, with a CRC or a checksum, and
+takes the ^Z padding off the last block; `sx` sends blocks of 128. From
+the Mac, with the card on a USB serial port and lrzsz:
+
+    sx FILE < /dev/cu.usbserial-X > /dev/cu.usbserial-X
+
+`vi` holds the whole file in RAM, about 18K, on a VT100 of 24 rows of
+80. It has the moves h j k l and the arrows, `0 ^ $ w b G` and `^F ^B`;
+the changes `i a I A o O`, `x X r dd D J yy p P`; `/` and `n`; and
+`:w :q :wq :x :q! ZZ`, `:N` to line N, `^G` for where the cursor is. A
+count goes before `x dd yy j k p P`. There is no undo. A file whose lines
+end CR LF is written back so. A failure while writing, a full card say,
+leaves the text in the editor.
+
+To start it, save `sdtools.hex` on the card as `SDTOOLS.HEX` and load it
+from the monitor's SD menu: `S`, `L`, then the name. Or send it with the
+monitor's `H` and start it with `G 8000`. It sets the card up itself,
+as `S` does. It finds the ROM's card setup by its first bytes, since
+builds of v1.5 differ and that routine is not in the ROM's entry table.
+
+    cd rom && asmx -e -w -C Z80 -o sdtools.hex sdtools.asm
+
+`rom.inc` holds the ROM's entry table and variables, `fat.inc` the card's
+FAT, `con.inc` the console, `xmodem.inc` and `vi.inc` those commands.
+
 ## Install and test
 
     make install     # into <share>/bundles/z80mc, where `x -l` looks

@@ -110,13 +110,22 @@ dialect of the ASMX assembler, which the card's firmware is written in.
 - `panel.asm`: the front panel's display follows CP/M's disks while it
   runs. `panel` puts a small driver in; then key 1 shows the drive,
   track and sector of the last disk call, key 2 the sectors read, key 3
-  the sectors written, key 8 the time since `panel` was run, key C the
+  the sectors written, key 8 the time since the driver went in, key C the
   SD card sector in the ROM's buffer. Lamp x2 lights on a read, x3 on a
   write, x4 while a changed sector waits to be written to the card. The
   ROM's own keys work as before. The driver sits in the 10 Dec 2018
   loader's boot menu, after its banner, so `panel` and `ramdisk` go in
   in either order; a reset takes it out. The ROM routines it goes on to
   are read from the card's ROM, since builds of v1.5 differ.
+- `panelgo.asm`: the same driver put in at every boot. It is not a
+  whole loader but a patch to the 10 Dec 2018 one: the loader's HEX but
+  its end record, then `panelgo.hex`, then the end record, is a loader
+  that puts the driver in when its menu starts CP/M (the C key or the
+  auto boot). If the driver cannot go in, it says why and CP/M starts
+  without it. Saved on the SD card under another name, it is tried from
+  the ROM's SD menu by name while `Z80MC_GO.HEX` still boots as before.
+
+The driver's code is in `panel.inc`, which both include.
 
 `zmc.inc` holds the ROM's addresses and the programs' work area, and
 `zmclib.inc` the routines they share; both are included.

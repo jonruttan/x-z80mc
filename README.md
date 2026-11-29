@@ -76,6 +76,16 @@ dialect of the ASMX assembler, which the card's firmware is written in.
   does at boot. It refuses a disk whose tables the BIOS has no room for,
   an image another drive holds, and A: without `/f` (a warm boot reads
   the system from A:).
+- `sddisk.asm`: the images on the SD card. `sddisk` lists them with
+  their sizes and the drives holding them; `sddisk dir disk-c` lists the
+  files inside `DISK-C.BIN` without mounting it; `sddisk new games`
+  makes `GAMES.BIN`, an empty disk the size of the default drive's. The
+  ROM cannot make a file, so `new` writes the FAT and the directory entry
+  itself, the entry last. It writes nothing unless its reckoning of the
+  card finds the default drive's image where the ROM finds it.
+
+`zmc.inc` holds the ROM's addresses and the programs' work area, and
+`zmclib.inc` the routines they share; both are included.
 
 ## Install and test
 

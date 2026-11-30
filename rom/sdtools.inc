@@ -10,6 +10,8 @@
 ;	rx FILE			the file, received by XMODEM
 ;	sx FILE			the file, sent by XMODEM
 ;	vi FILE			the file edited on the screen
+;	fw FILE			the file, a firmware of up to 32K, run from
+;				RAM bank 15 in place of the ROM
 ;	q			back to the monitor
 ;
 ; The ROM reads the card's files and writes none: these write the FAT and
@@ -119,6 +121,8 @@ CMDS:		DB	"ls",0
 		DW	USX,DO_SX
 		DB	"vi",0
 		DW	UVI,DO_VI
+		DB	"fw",0
+		DW	UFW,DO_FW
 		DB	"q",0
 		DW	UQ,QUIT
 		DB	"?",0
@@ -134,6 +138,7 @@ UMK:		DB	"mk FILE SIZE|FILE",0
 URX:		DB	"rx FILE",0
 USX:		DB	"sx FILE",0
 UVI:		DB	"vi FILE",0
+UFW:		DB	"fw FILE",0
 UQ:		DB	"q",0
 UHELP:		DB	"?",0
 
@@ -628,6 +633,95 @@ DO_MK3:		CALL	WCLOSE
 		JP	CRLF
 
 ; ---------------------------------------------------------------------
+; fw FILE
+;
+; The file goes into RAM bank FWBANK from 0000, a sector at a time: with
+; the ROM at 0000, a write there goes to the bank that port CC selects.
+; Then a few bytes copied above 8000 select that bank and RAM, and jump
+; to 0000 for a cold start.  A firmware built to run from a bank
+; (v15jr-bank15) keeps it selected; the reset button brings the ROM back.  Run from the ROM: a
+; firmware already in the bank would be written over under itself.
+
+FWBANK		EQU	15
+
+DO_FW:		CALL	OPENARG1
+		LD	HL,RSIZE	;1 to 8000H bytes
+		CALL	ZERO32
+		JP	Z,DO_FW9
+		LD	A,(RSIZE+3)
+		LD	HL,RSIZE+2
+		OR	(HL)
+		JR	NZ,DO_FW9
+		LD	HL,(RSIZE)
+		LD	DE,8001H
+		OR	A
+		SBC	HL,DE
+		JR	NC,DO_FW9
+		LD	HL,0
+		LD	(RSEC),HL
+		LD	(FWAT),HL
+DO_FW1:		LD	HL,RSIZE
+		CALL	ZERO32
+		JR	Z,DO_FW3
+		LD	HL,(RSEC)
+		CALL	RSECT
+		LD	HL,(RSEC)
+		INC	HL
+		LD	(RSEC),HL
+		LD	A,I		;P/V: interrupts were on
+		PUSH	AF
+		DI
+		IN	A,(ACE_OUT)
+		LD	(FWMCR),A
+		AND	0F0H
+		OR	FWBANK
+		OUT	(ACE_OUT),A
+		LD	HL,SD_RAM_BUFFER
+		LD	DE,(FWAT)
+		LD	BC,512		;the last sector whole: at most to 7FFF
+		LDIR
+		LD	(FWAT),DE
+		LD	A,(FWMCR)
+		OUT	(ACE_OUT),A
+		POP	AF
+		JP	PO,DO_FW2
+		EI
+DO_FW2:		LD	A,'.'
+		CALL	PUTC
+		LD	DE,512
+		LD	HL,RSIZE
+		CALL	SUBDE32
+		JR	NC,DO_FW1
+		LD	HL,0		;under a sector was left
+		LD	(RSIZE),HL
+		LD	(RSIZE+2),HL
+		JR	DO_FW1
+DO_FW3:		CALL	CRLF
+		LD	HL,FWGO
+		LD	DE,FWRUN
+		LD	BC,FWGOLEN
+		LDIR
+		JP	FWRUN
+DO_FW9:		LD	HL,MFWSIZE
+		JP	FAIL
+
+; Copied to FWRUN and run there, since the ROM under it goes.  The RAM
+; signature goes first: a warm start would keep the ROM's pointers into
+; its own code, which the new firmware has at other addresses.
+FWGO:		DI
+		XOR	A
+		LD	(RAMSIG),A
+		IN	A,(ACE_OUT)
+		AND	0F0H
+		OR	FWBANK
+		OUT	(ACE_OUT),A
+		LD	A,1
+		LD	(RRSTATE),A
+		OUT	(RAMROM),A
+		JP	0
+FWGOLEN		EQU	$-FWGO
+
+; ---------------------------------------------------------------------
 
 MFAT:		DB	"the SD card's FAT was not read",0
 MREAD:		DB	"the SD card did not answer",0
@@ -639,7 +733,8 @@ MBADNAME:	DB	"not a name for the SD card: 8 characters, a dot, 3",0
 MNOFILE:	DB	"no such file",0
 MEXISTS:	DB	"there is a file of that name",0
 MSAME:		DB	"a file onto itself",0
-MWHAT:		DB	"ls hd cp mv rm mk rx sx vi q, or ? for each one's words",0
+MFWSIZE:	DB	"not a firmware: 1 to 32768 bytes",0
+MWHAT:		DB	"ls hd cp mv rm mk rx sx vi fw q, or ? for each one's words",0
 MNOINIT:	DB	"this ROM's card routines were not found",0
 MNOCARD:	DB	"sdtools: no SD card",0
 MBYE:		DB	"sdtools: done",0
@@ -717,12 +812,15 @@ XLEN:		DS	2		;its bytes
 XHELD:		DS	2		;the bytes of the one held
 XCUR:		DS	2		;the buffer being filled
 XOLD:		DS	2		;the one held
-XCRC:		DS	2
+XCRC:		DS	2		;sx: the block's CRC; rx: the one come with it
 XOFF:		DS	2		;sx: where in the sector
 XBUFA:		DS	1024
 XBUFB:		DS	1024
 FAILTO:		DS	2		;where FAIL goes instead of the prompt
 FAILSP:		DS	2		;and the stack it goes with
+FWAT:		DS	2		;fw: where the next sector goes
+FWMCR:		DS	1		;port CC as it was
+FWRUN:		DS	FWGOLEN
 TEND:		DS	2		;vi: the text's end
 TOP:		DS	2		;the screen's first line
 CUR:		DS	2		;the cursor

@@ -58,15 +58,19 @@
 ;                 control's bit 7 is set; C9 interrupt enable, or the
 ;                 divisor's high byte; CB line control; CC modem control,
 ;                 whose low four bits select the bank; CD line status,
-;                 bit 0 a byte waiting and bits 5 and 6 the transmitter
-;                 free; CE modem status, whose bit 7 is the card's data
-;                 out, turned over; CF a scratch byte.
+;                 bit 0 a byte waiting, bit 1 an overrun since it was
+;                 last read, and bits 5 and 6 the transmitter free; CE
+;                 modem status, whose bit 7 is the card's data out,
+;                 turned over; CF a scratch byte.
 ;
 ; The modem control outputs are turned over on the board, so the bank
 ; selected is 15 less the four bits written, and a reset selects bank 15.
 ;
-; The UART has no clock here: a byte sent is out at once, and a byte
-; waiting stays until it is read, however long that is.  What is sent in
+; The UART sends a byte at once.  It receives into one holding register,
+; as the 8250 does, by either of two ways in.  send-wire! puts bytes on
+; the wire at the line's rate, as a sender such as an XMODEM program
+; does: a byte that comes before the one before it is read takes its
+; place, and line status shows the overrun.  What send! sends in instead
 ; arrives as a patient typist would send it, since CP/M keeps one
 ; character typed while it is busy and loses the rest, and loses that one
 ; at a warm boot: a byte no sooner than a character's time after the last
@@ -151,7 +155,10 @@
 (def %UART-AT (int+ %w 73))   ; when the UART's next byte arrives
 (def %UART-HOLD (int+ %w 74)) ; the soonest one may
 (def %UART-LINE (int+ %w 75)) ; 1 from a carriage return read until the next byte arrives
-(def %words (int+ %w 76))
+(def %RBR (int+ %w 76))       ; the byte received, held until the next comes
+(def %OVERRUN (int+ %w 77))   ; 1 once a byte has come over one not read
+(def %WIRE-AT (int+ %w 78))   ; when the next byte on the wire is in
+(def %words (int+ %w 79))
 
 (def %never 4611686018427387904)
 (def %timer-period 4096)
@@ -198,7 +205,8 @@
          (if (= ,%port 206)
            ,(%s %value `(- 128 (& ,(%m %SR-OUT) 128)))
            (if (= ,%port 205)
-             ,(%s %value `(+ 96 ,(%m %READY)))
+             (do ,(%s %value `(+ (+ 96 ,(%m %READY)) (<< ,(%m %OVERRUN) 1)))
+                 ,(%s %OVERRUN 0))
              ,(%stop 1))))
        ,(%stop 1))))
 
@@ -250,7 +258,8 @@
 (def %C-Q 17)         ; bytes it has yet to answer with
 (def %C-DIRTY 18)     ; #t once a block has been written
 (def %RUNS 19)        ; stops since the heap was last collected
-(def %fields 19)
+(def %UART-W 20)      ; bytes on the wire to the UART, at the line's rate
+(def %fields 20)
 
 (def %cpu (fn (_ m) (obj-ref m %CPU)))
 (def %rd (fn (_ m i) (ptr-ref-word (obj-ref m %PTR) (int* i %word-size))))
@@ -310,12 +319,13 @@
     ((fn (self k) (when (int< k 16) (do (%wr m (int+ %KEY-AT k) %never) (self (int+ k 1))))) 0)
     (%wr m %RXL 1) (%wr m %TXL 1)
     (%wr m %TX-AT %never) (%wr m %RX-NEXT %never) (%wr m %KEY-NEXT %never) (%wr m %WATCH-AT %never)
-    (%wr m %UART-AT %never)
+    (%wr m %UART-AT %never) (%wr m %WIRE-AT %never)
     (%wr m %TIMER-AT %timer-period)
     (obj-set! m %TX-OUT ())
     (obj-set! m %RX-Q ())
     (obj-set! m %UART-OUT ())
     (obj-set! m %UART-Q ())
+    (obj-set! m %UART-W ())
     (obj-set! m %C-MODE 0) (obj-set! m %C-N 0) (obj-set! m %C-CMD ()) (obj-set! m %C-Q ())
     (obj-set! m %RUNS 0)
     ; The latch cleared: the ROM read, the card's clock high and still.
@@ -515,10 +525,24 @@
           (%uart-arm! m))
       (machine-send-serial! m bytes))))
 
+; BYTES, a list, on the wire to the UART as a sender at the line's rate
+; puts them, one a frame's time after the other however soon each is read:
+; a byte that comes while the one before is still unread takes its place,
+; and line status shows the overrun until it is next read.  Without an SIO
+; board they go to the bit-banged line, which keeps its own time.
+(def machine-send-wire!
+  (fn (_ m bytes)
+    (if (%sio? m)
+      (do (obj-set! m %UART-W (List append (obj-ref m %UART-W) bytes))
+          (when (int= (%rd m %WIRE-AT) %never) (%wr m %WIRE-AT (int+ (%tick m) (%frame m)))))
+      (machine-send-serial! m bytes))))
+
 ; How many bytes sent in have yet to be received.
 (def machine-sending
   (fn (_ m)
-    (int+ (int+ (List length (obj-ref m %RX-Q)) (%rd m %RX-ON)) (List length (obj-ref m %UART-Q)))))
+    (int+ (int+ (int+ (List length (obj-ref m %RX-Q)) (%rd m %RX-ON))
+                (int+ (List length (obj-ref m %UART-Q)) (%rd m %READY)))
+          (List length (obj-ref m %UART-W)))))
 
 ; The processor is about to run an instruction with interrupts enabled: the
 ; byte's start bit begins now, and holds the interrupt line.
@@ -607,6 +631,32 @@
 
 (def %dlab? (fn (_ m) (not (int= (int& (%rd m %LCR) 128) 0))))
 
+; A byte's time on the wire in states: ten bits at the rate the divisor
+; sets from the 8250's 1.8432 MHz clock, 115200 over the divisor, or at the
+; machine's baud before one is set.
+(def %frame
+  (fn (_ m)
+    (def div (int+ (int* (%rd m %DLM) 256) (%rd m %DLL)))
+    (def rate (if (int= div 0) (%rd m %BAUD) (int/ 115200 div)))
+    (int/ (int* 10 (%rd m %HZ)) rate)))
+
+; A byte into the holding register, over any not yet read.
+(def %uart-take!
+  (fn (_ m b)
+    (when (int= (%rd m %READY) 1) (%wr m %OVERRUN 1))
+    (%wr m %RBR b)
+    (%wr m %READY 1)))
+
+; The next byte on the wire is in; the one after it a frame later.
+(def %wire-in!
+  (fn (_ m)
+    ((fn (_ w)
+       (unless (null? w)
+         (do (obj-set! m %UART-W (rest w))
+             (%uart-take! m (first w))
+             (%wr m %WIRE-AT (if (null? (rest w)) %never (int+ (%rd m %WIRE-AT) (%frame m)))))))
+     (obj-ref m %UART-W))))
+
 ; If a byte is waiting to arrive and none has, it arrives when it may.
 (def %uart-arm!
   (fn (_ m)
@@ -624,14 +674,13 @@
     (match
       ((int= reg 0)
         (if (%dlab? m) (%rd m %DLL)
-          ((fn (_ q)
-             (if (null? q) 0
-               (do (obj-set! m %UART-Q (rest q))
-                   (%wr m %READY 0)
-                   (%wr m %UART-LINE (if (int= (first q) 13) 1 0))
-                   (%uart-hold! m (if (int= (first q) 13) (int* (%rd m %HZ) 2) (int/ (%rd m %HZ) 960)))
-                   (first q))))
-           (obj-ref m %UART-Q))))
+          ((fn (_ b)
+             (if (int= (%rd m %READY) 0) b
+               (do (%wr m %READY 0)
+                   (%wr m %UART-LINE (if (int= b 13) 1 0))
+                   (%uart-hold! m (if (int= b 13) (int* (%rd m %HZ) 2) (int/ (%rd m %HZ) 960)))
+                   b)))
+           (%rd m %RBR))))
       ((int= reg 1) (if (%dlab? m) (%rd m %DLM) (%rd m %IER)))
       ((int= reg 2) 1)
       ((int= reg 3) (%rd m %LCR))
@@ -752,14 +801,19 @@
       (do (%wr m %WATCH-AT %never) (%rx-arm! m)))
     (unless (int< t (%rd m %UART-AT))
       (do (%wr m %UART-AT %never)
-          (if (int< t (%rd m %UART-HOLD)) (%uart-arm! m) (%wr m %READY 1))))))
+          (if (int< t (%rd m %UART-HOLD)) (%uart-arm! m)
+            ((fn (_ q)
+               (unless (null? q)
+                 (do (obj-set! m %UART-Q (rest q)) (%uart-take! m (first q)))))
+             (obj-ref m %UART-Q)))))
+    (unless (int< t (%rd m %WIRE-AT)) (%wire-in! m))))
 
 (def %sooner (fn (_ m best i) ((fn (_ at) (if (int< at best) at best)) (%rd m i))))
 
 (def %next
   (fn (_ m until)
-    (%sooner m (%sooner m (%sooner m (%sooner m (%sooner m (%sooner m until
-      %TX-AT) %KEY-NEXT) %TIMER-AT) %RX-NEXT) %WATCH-AT) %UART-AT)))
+    (%sooner m (%sooner m (%sooner m (%sooner m (%sooner m (%sooner m (%sooner m until
+      %TX-AT) %KEY-NEXT) %TIMER-AT) %RX-NEXT) %WATCH-AT) %UART-AT) %WIRE-AT)))
 
 ; --- Running -------------------------------------------------------------------------------------
 
@@ -820,6 +874,6 @@
 (provide z80mc/machine
   machine-make machine-rom machine-card machine-card-save machine-card-dirty? machine-sio? machine-bank
   machine-reset! machine-jit! machine-run!
-  machine-send! machine-send-serial! machine-sending machine-take! machine-take-serial!
+  machine-send! machine-send-wire! machine-send-serial! machine-sending machine-take! machine-take-serial!
   machine-press! machine-key-down?
   machine-tick machine-hz machine-reg machine-read machine-display)

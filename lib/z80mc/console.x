@@ -24,19 +24,21 @@
 (import x/sys/posix)
 (import x/repl/term)
 (import x/type/vector)
-(import z80mc/machine machine-send! machine-take! machine-press! machine-reset!)
+(import z80mc/machine machine-send! machine-send-wire! machine-take! machine-press! machine-reset!)
 (import x/sys/file)
 (import x/core/doors ptr-set! str->ptr str-make)
 
-; A console: #(TOKEN PREFIX): the terminal's saved state, or nil when
-; standard input is no terminal, and whether a Ctrl-P is waiting for its
-; command.
+; A console: #(TOKEN PREFIX SEND): the terminal's saved state, or nil when
+; standard input is no terminal; whether a Ctrl-P is waiting for its
+; command; and how bytes go in: machine-send! as a patient typist, or
+; machine-send-wire! at the line's rate when WIRE is given and true.
 (def console-open
-  (fn (_)
+  (fn (_ . wire)
     ; x.sh keeps the caller's standard input on fd 3 while the boot stream
     ; holds fd 0; it is taken back.
     (guard (e ()) (when (>= (Sys dup2 3 0) 0) (Sys close 3)))
-    (Vector of (if (Term tty? 0) (Term raw! 0) ()) #f)))
+    (Vector of (if (Term tty? 0) (Term raw! 0) ()) #f
+      (if (if (null? wire) #f (first wire)) machine-send-wire! machine-send!))))
 
 (def console-close
   (fn (_ c)
@@ -65,7 +67,7 @@
 ; The command B after a Ctrl-P, the keys held for HOLD states: quit, or
 ; nil.
 (def %command
-  (fn (_ m b hold)
+  (fn (_ m c b hold)
     (def press (fn (_ k) (machine-press! m k hold)))
     (match
       ((= b 113) (lit quit))
@@ -73,7 +75,7 @@
       ((if (< b 97) #f (< b 103)) (do (press (- b 87)) ()))
       ((if (< b 65) #f (< b 71)) (do (press (- b 55)) ()))
       ((= b 18) (do (machine-reset! m) ()))
-      ((= b 16) (do (machine-send! m (list 16)) ()))
+      ((= b 16) (do ((Vector ref 2 c) m (list 16)) ()))
       (#t ()))))
 
 ; BYTES as read, sent in or taken as commands: quit, or nil.
@@ -84,9 +86,9 @@
          (match
            ((Vector ref 1 c)
              (do (Vector set! 1 #f c)
-                 ((fn (_ r) (if (null? r) (self m c (rest bytes) hold) r)) (%command m b hold))))
+                 ((fn (_ r) (if (null? r) (self m c (rest bytes) hold) r)) (%command m c b hold))))
            ((= b 16) (do (Vector set! 1 #t c) (self m c (rest bytes) hold)))
-           (#t (do (machine-send! m (list b)) (self m c (rest bytes) hold)))))
+           (#t (do ((Vector ref 2 c) m (list b)) (self m c (rest bytes) hold)))))
        (first bytes)))))
 
 ; Standard input read if there is anything there: quit after Ctrl-P q, eof

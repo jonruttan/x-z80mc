@@ -33,8 +33,11 @@ FAT1START	EQU	0FF31H
 DIR_SECTOR	EQU	0FF35H
 DATASTART	EQU	0FF39H		;cluster 2's first sector
 SEC_PTR		EQU	0FF3DH		;the card sector in the buffer
+RAMSIG		EQU	0FF78H		;8 bytes: RAM set up, so a reset is a warm start
 RRSTATE		EQU	0FFD9H		;what the interrupt routine maps back
 RAMROM		EQU	0C1H		;latch bit: 0 = ROM at 0000, 1 = RAM
+ACE_OUT		EQU	0CCH		;the 8250's modem control: its low four
+					;bits the RAM bank 0000-7FFF writes go to
 
 ; A file block: 32 bytes, never across a page.
 SB_NAME		EQU	1

@@ -279,6 +279,8 @@ directory itself.
     sd> rx FILE               the file received by XMODEM
     sd> sx FILE               the file sent by XMODEM
     sd> vi FILE               the file edited on the screen
+    sd> fw FILE               the file, a firmware of up to 32K, run from
+                              RAM bank 15 in place of the ROM
     sd> q                     back to the monitor
 
 A file written goes on to the card whole or not at all: its directory
@@ -291,6 +293,18 @@ takes the ^Z padding off the last block; `sx` sends blocks of 128. From
 the Mac, with the card on a USB serial port and lrzsz:
 
     sx FILE < /dev/cu.usbserial-X > /dev/cu.usbserial-X
+
+`rx` reads a block's CRC before it works the CRC out: the UART holds one
+byte, and the sum takes longer than the two bytes take to come.
+
+`fw` tries a firmware without burning an EPROM. With the ROM at 0000, a
+write to 0000-7FFF goes to the RAM bank port CC selects, so `fw` copies
+the file into bank 15, clears the RAM signature, selects the bank and RAM,
+and jumps to 0000 for a cold start. The firmware must be built to run
+from that bank: z80mc's `roms/src/v15jr/v15jr-bank15.asm` is v15jr so
+built. Run `fw` from the EPROM's monitor, and press M during the dots, or
+the new firmware boots the card's loader. The reset button brings the
+EPROM back.
 
 `vi` holds the whole file in RAM, about 18K, on a VT100 of 24 rows of
 80. It has the moves h j k l and the arrows, `0 ^ $ w b G` and `^F ^B`;

@@ -113,14 +113,23 @@ RX6:		CALL	XGET
 		LD	A,B
 		OR	C
 		JR	NZ,RX6
+; The sum's bytes are read before the sum is worked out: the UART holds
+; one byte, and the CRC takes longer than two bytes take to come.
+		LD	A,(XMODE)
+		CP	'C'
+		JR	NZ,RX6A
+		CALL	XGET
+		LD	(XCRC+1),A
+RX6A:		CALL	XGET
+		LD	(XCRC),A
 		CALL	XSUM		;HL = the sum the block should have
 		LD	A,(XMODE)
 		CP	'C'
 		JR	NZ,RX7
-		CALL	XGET
+		LD	A,(XCRC+1)
 		CP	H
-		JR	NZ,RXBAD1
-RX7:		CALL	XGET
+		JR	NZ,RXBAD
+RX7:		LD	A,(XCRC)
 		CP	L
 		JR	NZ,RXBAD
 		LD	A,(XGOTB)
@@ -151,7 +160,6 @@ RXACK:		LD	A,XTRIES
 		CALL	PUTC
 		JP	RX3
 
-RXBAD1:		CALL	XGET		;the CRC's low byte
 RXBAD:		CALL	XPURGE
 		LD	A,NAK
 		CALL	PUTC

@@ -130,6 +130,12 @@ at a warm boot: so the line after a command that ends in a warm boot,
 as PIP does, can lose its first character. A test that must not waits
 for each prompt itself, through `z80mc/machine`.
 
+With `-W`, input reaches the UART at the line's rate instead, one byte a
+frame, as from a real sender such as `sx`. The UART holds one byte: one
+not read before the next comes is lost, and line status bit 1 says so
+until it is read, as on the 8250. A program that reads the line too
+slowly fails here as it does on the card.
+
 ### The console
 
 A terminal is put in raw mode, so every key goes to the machine as typed.
@@ -205,6 +211,7 @@ emulated card's ROM is a program a few bytes long.
 | `-a`, `--after TEXT` | Emulated: read no input until the machine has sent TEXT | read at once |
 | `-T`, `--run-ms MS` | Emulated: stop after this much of the machine's time | none |
 | `-z`, `--turbo` | Emulated: run as fast as the host does | the machine's own speed |
+| `-W`, `--wire` | Emulated: input at the line's rate, and lost when read too late | as a patient typist |
 | `-P`, `--panel` | Emulated: the front panel and a terminal in a window | no window |
 | `-B`, `--browser` | Emulated: the front panel and a terminal in a browser tab | |
 | `-H`, `--hold MS` | Emulated: how long a pressed key is held | 300 |

@@ -98,7 +98,7 @@
     (def win (if (Assoc get (lit window) s)
                (window-open (window-front (Assoc get (lit web) s)) (Assoc get (lit host) s))
                ()))
-    (def con (console-open))
+    (def con (console-open (Assoc get (lit wire) s)))
     (def failed (guard (e e) (do (%run m s con win) ())))
     (console-close con)
     (unless (null? win) (window-close win))

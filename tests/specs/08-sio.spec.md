@@ -91,6 +91,36 @@ in before the run.
 ---
     (97 66 96 0)
 
+### bytes on the wire come a frame apart, and one not read in time is lost to the next
+
+`LD B,0; DJNZ $` five times, some 16,600 states, then `IN A,(CD); LD B,A;
+IN A,(C8); LD C,A; IN A,(CD); HALT`. At 9600 baud a frame is 4,166
+states, so all three bytes are in before the first read: the UART holds
+the last, and line status has bit 1 set until it is read.
+
+```x
+(do (def m (spec-sio-machine "060010fe10fe10fe10fe10fedbcd47dbc84fdbcd76" ()))
+  (machine-send-wire! m (list 65 66 67))
+  (machine-run! m 20000)
+  (list (machine-reg m (lit b)) (machine-reg m (lit c)) (machine-reg m (lit a)) (machine-sending m)))
+```
+---
+    (99 67 96 0)
+
+### a patient sender loses nothing to the same slow reader
+
+The program above, the bytes sent as a typist would send them: the first
+is held, and the rest wait for it to be read.
+
+```x
+(do (def m (spec-sio-machine "060010fe10fe10fe10fe10fedbcd47dbc84fdbcd76" ()))
+  (machine-send! m (list 65 66 67))
+  (machine-run! m 20000)
+  (list (machine-reg m (lit b)) (machine-reg m (lit c)) (machine-reg m (lit a)) (machine-sending m)))
+```
+---
+    (97 65 96 2)
+
 ## the card
 
 ### CMD0 answers 01, and CMD17 the block: a zero, the start token, then its bytes

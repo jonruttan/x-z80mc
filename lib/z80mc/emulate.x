@@ -17,14 +17,24 @@
 (import x/sys/posix)
 (import x/sys/file)
 (import x/sys/gc)
-(import x/core/doors int->char)
+(import x/core/doors char->int str-byte-len str-byte-ref)
 (import z80mc/machine machine-make machine-rom machine-card machine-card-save machine-card-dirty? machine-jit! machine-run! machine-sending machine-tick)
 (import z80mc/console console-open console-close console-terminal? console-drain! console-feed!)
 (import z80mc/window window-front window-open window-close window-feed! window-turn!)
 
 (def %say (fn (_ fd text) (Sys fd-write fd text)))
 
-(def %micros (fn (_) ((fn (_ t) (+ (* (first t) 1000000) (rest t))) (Sys time-of-day))))
+; The bytes of the string S.
+(def %bytes-of
+  (fn (_ s)
+    (let go ((i (- (str-byte-len s) 1)) (acc ()))
+      (if (< i 0) acc (go (- i 1) (pair (& (char->int (str-byte-ref s i)) 255) acc))))))
+
+; Whether the bytes P come one after another somewhere in the bytes L.
+(def %starts? (fn (self p l) (if (null? p) #t (if (null? l) #f (if (= (first p) (first l)) (self (rest p) (rest l)) #f)))))
+(def %holds? (fn (self p l) (if (%starts? p l) #t (if (null? l) #f (self p (rest l))))))
+
+(def %micros(fn (_) ((fn (_ t) (+ (* (first t) 1000000) (rest t))) (Sys time-of-day))))
 
 ; The run: slices of a hundredth of a second of the machine's time.
 ; Between them input is read, output written and the window, if there is
@@ -42,16 +52,18 @@
     (def began (%micros))
     (def forever (if (null? win) (console-terminal? con) #t))
     (def after (Assoc get (lit after) s))
-    ; The tail of what has been sent, while input waits for the text.
-    (def seen (pair "" (null? after)))
+    ; The tail of what has been sent, as bytes, while input waits for the
+    ; text's bytes.
+    (def want (if (null? after) () (%bytes-of after)))
+    (def seen (pair () (null? after)))
     (def sent!
       (fn (_ out)
         (unless (if (rest seen) #t (null? out))
-          (do (def text (Str8 append (first seen) (Str8 join "" (List map (fn (_ b) (Str8 str (int->char b))) out))))
-              (if (null? (Str8 index-of after text))
-                ((fn (_ n keep) (set! seen (pair (if (< keep n) (Str8 sub (- n keep) keep text) text) #f)))
-                 (Str8 length text) (Str8 length after))
-                (set! seen (pair "" #t)))))))
+          (do (def got (List append (first seen) out))
+              (if (%holds? want got)
+                (set! seen (pair () #t))
+                ((fn (_ n keep) (set! seen (pair (if (< keep n) (List drop (- n keep) got) got) #f)))
+                 (List length got) (List length want)))))))
     ((fn (self open idle n)
        (def t (machine-tick m))
        (def fed (if open (if (rest seen) (console-feed! m con hold) #t) (lit eof)))

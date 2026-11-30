@@ -25,7 +25,8 @@
 (import x/repl/term)
 (import x/type/vector)
 (import z80mc/machine machine-send! machine-take! machine-press! machine-reset!)
-(import x/core/doors int->char)
+(import x/sys/file)
+(import x/core/doors ptr-set! str->ptr str-make)
 
 ; A console: #(TOKEN PREFIX): the terminal's saved state, or nil when
 ; standard input is no terminal, and whether a Ctrl-P is waiting for its
@@ -43,13 +44,22 @@
 
 (def console-terminal? (fn (_ c) (not (null? (Vector ref 0 c)))))
 
+; BYTES written to FD as themselves: a buffer of that many bytes and a
+; count, so neither a NUL nor a byte from 80 up is taken as text.  A write
+; that takes only some of them is given the rest.
+(def %write-bytes!
+  (fn (self fd bytes)
+    (def n (List length bytes))
+    (def buf (str-make n))
+    (def p (str->ptr buf))
+    (let go ((l bytes) (i 0)) (unless (null? l) (do (ptr-set! p i (first l) 1) (go (rest l) (+ i 1)))))
+    (def put (File write fd buf n))
+    (when (if (> put 0) (< put n) #f) (self fd (List drop put bytes)))))
+
 ; What the machine has sent, written out: the bytes, oldest first.
 (def console-drain!
   (fn (_ m)
-    ((fn (_ out)
-       (unless (null? out)
-         (Sys fd-write 1 (Str8 join "" (List map (fn (_ b) (Str8 str (int->char b))) out))))
-       out)
+    ((fn (_ out) (unless (null? out) (%write-bytes! 1 out)) out)
      (machine-take! m))))
 
 ; The command B after a Ctrl-P, the keys held for HOLD states: quit, or

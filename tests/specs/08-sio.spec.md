@@ -121,6 +121,47 @@ is held, and the rest wait for it to be read.
 ---
     (97 65 96 2)
 
+### bytes sent in several pieces, some while others wait, arrive in order
+
+`LD HL,8000; LD B,5`, then five times: wait for line status bit 0,
+`IN A,(C8)`, store it and step HL; `HALT`. A byte comes a character's
+time, 4,166 states, after the one before is read. Two bytes are sent
+before the run, one while the second waits, and two more while the third
+waits.
+
+```x
+(do (def m (spec-sio-machine "2100800605dbcd0f30fbdbc8772310f576" ()))
+  (machine-send! m (list 1 2))
+  (machine-run! m 2000)
+  (machine-send! m (list 3))
+  (machine-run! m 6000)
+  (machine-send! m (list 4 5))
+  (machine-run! m 40000)
+  (list (List map (fn (_ i) (machine-read m (+ 32768 i))) (list 0 1 2 3 4)) (machine-sending m)))
+```
+---
+    ((1 2 3 4 5) 0)
+
+### bytes put on the wire in several pieces arrive in order
+
+The program above, the bytes put on the wire in the same pieces at the
+same times: a frame is 4,166 states, so the first byte is in at 4,166 and
+each piece is sent while bytes of the one before are still on the wire.
+Each is read before the next is in.
+
+```x
+(do (def m (spec-sio-machine "2100800605dbcd0f30fbdbc8772310f576" ()))
+  (machine-send-wire! m (list 1 2))
+  (machine-run! m 2000)
+  (machine-send-wire! m (list 3))
+  (machine-run! m 6000)
+  (machine-send-wire! m (list 4 5))
+  (machine-run! m 40000)
+  (list (List map (fn (_ i) (machine-read m (+ 32768 i))) (list 0 1 2 3 4)) (machine-sending m)))
+```
+---
+    ((1 2 3 4 5) 0)
+
 ## the card
 
 ### CMD0 answers 01, and CMD17 the block: a zero, the start token, then its bytes

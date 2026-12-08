@@ -257,9 +257,31 @@
 (def %C-CMD 16)       ; a command's bytes so far, newest first
 (def %C-Q 17)         ; bytes it has yet to answer with
 (def %C-DIRTY 18)     ; #t once a block has been written
-(def %RUNS 19)        ; stops since the heap was last collected
+(def %HEAP-MARK 19)   ; the heap's object count at which to collect
 (def %UART-W 20)      ; bytes on the wire to the UART, at the line's rate
-(def %fields 20)
+(def %RX-QB 21)       ; more bytes to send in after %RX-Q's, newest first
+(def %UART-QB 22)     ; more bytes for the UART after %UART-Q's, newest first
+(def %UART-WB 23)     ; more bytes for the wire after %UART-W's, newest first
+(def %fields 23)
+
+; A queue is two fields: the front, oldest first, and the back, newest
+; first, which becomes the front when the front runs out.  A byte queued
+; or taken costs the same however long the queue is.
+(def %q-push!
+  (fn (_ m back bytes)
+    (obj-set! m back (List append (List reverse bytes) (obj-ref m back)))))
+
+; The front, the back moved into it first if it is empty.
+(def %q-front
+  (fn (_ m front back)
+    (when (if (null? (obj-ref m front)) (not (null? (obj-ref m back))) #f)
+      (do (obj-set! m front (List reverse (obj-ref m back)))
+          (obj-set! m back ())))
+    (obj-ref m front)))
+
+(def %q-length
+  (fn (_ m front back)
+    (int+ (List length (obj-ref m front)) (List length (obj-ref m back)))))
 
 (def %cpu (fn (_ m) (obj-ref m %CPU)))
 (def %rd (fn (_ m i) (ptr-ref-word (obj-ref m %PTR) (int* i %word-size))))
@@ -322,12 +344,12 @@
     (%wr m %UART-AT %never) (%wr m %WIRE-AT %never)
     (%wr m %TIMER-AT %timer-period)
     (obj-set! m %TX-OUT ())
-    (obj-set! m %RX-Q ())
+    (obj-set! m %RX-Q ()) (obj-set! m %RX-QB ())
     (obj-set! m %UART-OUT ())
-    (obj-set! m %UART-Q ())
-    (obj-set! m %UART-W ())
+    (obj-set! m %UART-Q ()) (obj-set! m %UART-QB ())
+    (obj-set! m %UART-W ()) (obj-set! m %UART-WB ())
     (obj-set! m %C-MODE 0) (obj-set! m %C-N 0) (obj-set! m %C-CMD ()) (obj-set! m %C-Q ())
-    (obj-set! m %RUNS 0)
+    (obj-set! m %HEAP-MARK 0)
     ; The latch cleared: the ROM read, the card's clock high and still.
     ; Modem control cleared: bank 15.
     (when (int= sio 1)
@@ -505,7 +527,7 @@
 ; is free, or put that off until it will be.
 (def %rx-arm!
   (fn (_ m)
-    (when (if (int= (%rd m %RX-ON) 1) #f (not (null? (obj-ref m %RX-Q))))
+    (when (if (int= (%rd m %RX-ON) 1) #f (not (null? (%q-front m %RX-Q %RX-QB))))
       (if (int< (%tick m) (%rd m %RX-FREE))
         (%wr m %WATCH-AT (%rd m %RX-FREE))
         (Z80 watch! (%cpu m))))))
@@ -513,7 +535,7 @@
 ; BYTES, a list, queued to be sent in on the bit-banged line.
 (def machine-send-serial!
   (fn (_ m bytes)
-    (obj-set! m %RX-Q (List append (obj-ref m %RX-Q) bytes))
+    (%q-push! m %RX-QB bytes)
     (when (int= (%rd m %WATCH-AT) %never) (%rx-arm! m))))
 
 ; BYTES, a list, queued for the console: the UART with an SIO board, the
@@ -521,7 +543,7 @@
 (def machine-send!
   (fn (_ m bytes)
     (if (%sio? m)
-      (do (obj-set! m %UART-Q (List append (obj-ref m %UART-Q) bytes))
+      (do (%q-push! m %UART-QB bytes)
           (%uart-arm! m))
       (machine-send-serial! m bytes))))
 
@@ -533,22 +555,22 @@
 (def machine-send-wire!
   (fn (_ m bytes)
     (if (%sio? m)
-      (do (obj-set! m %UART-W (List append (obj-ref m %UART-W) bytes))
+      (do (%q-push! m %UART-WB bytes)
           (when (int= (%rd m %WIRE-AT) %never) (%wr m %WIRE-AT (int+ (%tick m) (%frame m)))))
       (machine-send-serial! m bytes))))
 
 ; How many bytes sent in have yet to be received.
 (def machine-sending
   (fn (_ m)
-    (int+ (int+ (int+ (List length (obj-ref m %RX-Q)) (%rd m %RX-ON))
-                (int+ (List length (obj-ref m %UART-Q)) (%rd m %READY)))
-          (List length (obj-ref m %UART-W)))))
+    (int+ (int+ (int+ (%q-length m %RX-Q %RX-QB) (%rd m %RX-ON))
+                (int+ (%q-length m %UART-Q %UART-QB) (%rd m %READY)))
+          (%q-length m %UART-W %UART-WB))))
 
 ; The processor is about to run an instruction with interrupts enabled: the
 ; byte's start bit begins now, and holds the interrupt line.
 (def %rx-start!
   (fn (_ m)
-    (def q (obj-ref m %RX-Q))
+    (def q (%q-front m %RX-Q %RX-QB))
     (unless (null? q)
       (do (def t (%tick m))
           (%wr m %RX-BYTE (first q))
@@ -570,7 +592,7 @@
           (%wr m %RX-NEXT %never)
           (%wr m %RXL 1)
           (%wr m %RX-FREE (%bit-at m t 12))
-          (unless (null? (obj-ref m %RX-Q)) (%wr m %WATCH-AT (%rd m %RX-FREE))))
+          (unless (null? (%q-front m %RX-Q %RX-QB)) (%wr m %WATCH-AT (%rd m %RX-FREE))))
       (do (%wr m %RX-NEXT (int+ (%bit-at m (%rd m %RX-AT) (int+ bit 1)) 1))
           (%wr m %RXL
             (match ((int= bit 0) 0)
@@ -654,13 +676,13 @@
        (unless (null? w)
          (do (obj-set! m %UART-W (rest w))
              (%uart-take! m (first w))
-             (%wr m %WIRE-AT (if (null? (rest w)) %never (int+ (%rd m %WIRE-AT) (%frame m)))))))
-     (obj-ref m %UART-W))))
+             (%wr m %WIRE-AT (if (null? (%q-front m %UART-W %UART-WB)) %never (int+ (%rd m %WIRE-AT) (%frame m)))))))
+     (%q-front m %UART-W %UART-WB))))
 
 ; If a byte is waiting to arrive and none has, it arrives when it may.
 (def %uart-arm!
   (fn (_ m)
-    (when (if (int= (%rd m %READY) 1) #f (not (null? (obj-ref m %UART-Q))))
+    (when (if (int= (%rd m %READY) 1) #f (not (null? (%q-front m %UART-Q %UART-QB))))
       (%wr m %UART-AT ((fn (_ t hold) (if (int< t hold) hold t)) (%tick m) (%rd m %UART-HOLD))))))
 
 ; Nothing arrives before STATES from now.
@@ -805,7 +827,7 @@
             ((fn (_ q)
                (unless (null? q)
                  (do (obj-set! m %UART-Q (rest q)) (%uart-take! m (first q)))))
-             (obj-ref m %UART-Q)))))
+             (%q-front m %UART-Q %UART-QB)))))
     (unless (int< t (%rd m %WIRE-AT)) (%wire-in! m))))
 
 (def %sooner (fn (_ m best i) ((fn (_ at) (if (int< at best) at best)) (%rd m i))))
@@ -839,25 +861,33 @@
            ((int= why 4) (%rx-start! m))
            (#t ()))))
 
+; Collect once the heap holds as many objects again as were live after the
+; last collection: the garbage between two is never more than what lives.
+(def %collect-due!
+  (fn (_ m)
+    (when (int< (obj-ref m %HEAP-MARK) (Heap count))
+      (do (Heap collect)
+          (obj-set! m %HEAP-MARK (int* (Heap count) 2))))))
+
 ; Run until the clock reaches UNTIL.  The instruction under way then runs
-; to its end, so the clock may pass it by a few states.  Every stop makes
-; a little garbage, and x collects only when asked: the heap is collected
-; every few thousand stops, however the run is called.
+; to its end, so the clock may pass it by a few states.  A step stops at
+; the next event, the timer's at the latest, and x collects only when
+; asked: after each step the heap is collected if it has grown past the
+; mark, however the run is called.
 (def machine-run!
   (fn (_ m until)
     (def step (Z80 step (%cpu m)))
     (def at (obj-ref m %AT))
-    ((fn (self n)
+    ((fn (self)
        (def t (%rd m %TICK))
        (%due! m t)
-       (if (int< t until)
+       (when (int< t until)
          (do (%wr m %LIMIT (%next m until))
              (%wr m %STATUS 0)
              (%stopped! m (step at 0))
-             (if (int< n 4096) (self (int+ n 1))
-               (do (Heap collect) (self 0))))
-         (obj-set! m %RUNS n)))
-     (obj-ref m %RUNS))))
+             (%collect-due! m)
+             (self)))))
+    (%tick m)))
 
 ; --- Reading the machine ---------------------------------------------------------------------
 

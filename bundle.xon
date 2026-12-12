@@ -7,7 +7,7 @@
 ; handshake's answer (Web), files, and for the panel a window.
 (dialect he)
 
-(requires-release "v0.68.0")
+(requires-release "v0.69.0")
 
 ; The emulated card: the Z80 it is built on, and what the panel and the
 ; terminal's text are drawn with: Roboto Mono by gfx's Face, from v0.2.0.

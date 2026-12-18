@@ -17,4 +17,7 @@
 ; The terminal in the window: what the machine sends, read as a VT100 reads it.
 (requires-bundle "vt" "v0.1.0" "jonruttan/x-lib-vt")
 
+; The card's serial port: opened, set, and its lines.
+(requires-bundle "serial" "v0.1.0" "jonruttan/x-lib-serial")
+
 (entry run)

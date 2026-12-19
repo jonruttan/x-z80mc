@@ -27,8 +27,10 @@ One process holds the serial port.
   the card a byte a write, a byte's time on the line apart; the card loses a
   byte that follows another in the same write.
 
-The port is opened raw: 8 data bits, no parity, one stop bit, no flow
-control. A device under `/dev/serial/by-id/` keeps its name when it is
+The port is opened by x-lib-serial's `Serial`: raw, 8 data bits, no
+parity, one stop bit, no flow control, with HUPCL off so DTR and RTS stay
+up when the bridge stops. Bytes the port cannot read are marked, not
+dropped, for following the card's rate. A device under `/dev/serial/by-id/` keeps its name when it is
 plugged in again.
 
 ### The page
@@ -350,7 +352,8 @@ the console, and `xmodem.inc` and `vi.inc` those commands.
     make check       # the spec suite; no spec opens a port or a socket
 
 It needs the bundles `cpu` ([x-lib-cpu](https://github.com/jonruttan/x-lib-cpu)),
-`gfx` and `vt` (x-lib-vt) installed beside it.
+`gfx`, `vt` (x-lib-vt) and `serial`
+([x-lib-serial](https://github.com/jonruttan/x-lib-serial)) installed beside it.
 
 ## Licence
 

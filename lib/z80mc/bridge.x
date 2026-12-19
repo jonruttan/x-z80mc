@@ -35,6 +35,7 @@
 (import x/sys/file)
 (import x/sys/gc)
 (import x/repl/term)
+(import serial/port Serial)
 (import x/core/doors char->int int% int/ ptr-set! str->ptr str-byte-ref str-make)
 (import z80mc/telnet telnet-hello telnet-read telnet-escape)
 (import z80mc/ring ring-make ring-put! ring-kept)
@@ -302,23 +303,21 @@
                 (%to-watchers! 2 buf len)
                 (%console-out! buf len)))))))))
 
-; The port raw, 8 data bits, no parity, one stop bit, no flow control, at
-; the baud asked.  Answers the descriptor, or text saying what went wrong.
+; What the port cannot read is marked, not dropped: z80mc/follow reads the
+; marks to find the card's rate.  Serial open leaves marking off.
+(def %marking
+  (list (pair (lit parmrk) #t) (pair (lit inpck) #f) (pair (lit ignpar) #f)))
+
+; The port as Serial opens it, 8N1 raw at the baud asked with HUPCL off, and
+; marking on.  Answers the descriptor, or text saying what went wrong.
 (def %open-serial
   (fn (_ device baud)
-    (def fd (File open device (list (lit rdwr) (lit noctty) (lit nonblock))))
+    (def port (guard (e e) (Serial open device baud)))
     (match
-      ((< fd 0) (Str8 append "cannot open " device))
-      ((null? (Term raw! fd)) (Str8 append device " is not a terminal"))
-      ((not (Term modes! fd (list (pair (lit ispeed) baud) (pair (lit ospeed) baud)
-                                  (pair (lit cs8) #t) (pair (lit parenb) #f) (pair (lit cstopb) #f)
-                                  (pair (lit crtscts) #f) (pair (lit clocal) #t) (pair (lit cread) #t)
-                                  (pair (lit vmin) 1) (pair (lit vtime) 0)
-                                  ; What the port cannot read is marked, not dropped: z80mc/follow.
-                                  (pair (lit parmrk) #t) (pair (lit inpck) #f) (pair (lit ignpar) #f)
-                                  (pair (lit ignbrk) #f) (pair (lit brkint) #f) (pair (lit istrip) #f))))
-        (Str8 append device " refused its settings"))
-      (#t fd))))
+      ((Err err? port) (Err text port))
+      ((not (Term modes! (Serial fd port) %marking))
+        (do (Serial close port) (Str8 append device ": marking refused")))
+      (#t (Serial fd port)))))
 
 (def %fds
   (fn (_ web-l con-l)

@@ -29,7 +29,7 @@
 
 (module z80mc/bridge)
 
-(import x/sys/web)
+(import window/web)
 (import x/sys/socket)
 (import x/sys/posix)
 (import x/sys/file)

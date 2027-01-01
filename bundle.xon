@@ -20,4 +20,8 @@
 ; The card's serial port: opened, set, and its lines.
 (requires-bundle "serial" "v0.1.0" "jonruttan/x-lib-serial")
 
+; The window the panel is shown in, SDL's or a browser tab's, and the
+; WebSocket handshake's answer for the bridge.
+(requires-bundle "window" "v0.1.1" "jonruttan/x-lib-window")
+
 (entry run)

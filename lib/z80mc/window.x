@@ -21,8 +21,8 @@
 (module z80mc/window)
 
 (import gfx/canvas)
-(import x/sys/sdl)
-(import x/sys/web)
+(import window/sdl)
+(import window/web)
 (import x/type/vector)
 (import z80mc/machine machine-display machine-press! machine-key-down? machine-tick machine-hz machine-send! machine-reset!)
 (import z80mc/panel panel-make panel-draw! panel-key-at panel-width panel-height)

@@ -352,8 +352,9 @@ the console, and `xmodem.inc` and `vi.inc` those commands.
     make check       # the spec suite; no spec opens a port or a socket
 
 It needs the bundles `cpu` ([x-lib-cpu](https://github.com/jonruttan/x-lib-cpu)),
-`gfx`, `vt` (x-lib-vt) and `serial`
-([x-lib-serial](https://github.com/jonruttan/x-lib-serial)) installed beside it.
+`gfx`, `vt` (x-lib-vt), `serial`
+([x-lib-serial](https://github.com/jonruttan/x-lib-serial)) and `window`
+([x-lib-window](https://github.com/jonruttan/x-lib-window)) installed beside it.
 
 ## Licence
 
